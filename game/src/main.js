@@ -2,7 +2,7 @@
 // and renders every animation frame. ?shot=start|play|survey|end stages a
 // screenshot scene instead of live play: the same world, the same rules, the
 // same renderer, driven by the autopilot for a fixed number of steps.
-import { FIELD, STEP, BEST_KEY } from './config.js';
+import { FIELD, STEP, BEST_KEY, VERSION } from './config.js';
 import { World, EVENT_OVER } from './world.js';
 import { Input } from './input.js';
 import { Renderer, SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
@@ -40,7 +40,7 @@ if (shot) {
   best = staged.best;
   renderer.snapToShip(world);
   renderer.draw(world, screen, best);
-  document.title = `Starward Frontier — ${shot}`;
+  document.title = `Starward Frontier v${VERSION} — ${shot}`;
 } else {
   let last = performance.now();
   let acc = 0;
@@ -63,8 +63,9 @@ if (shot) {
           sfx.ensure();
           sfx.click();
         }
+        // Capture scan state before this step so a just-finished scan can chime.
+        const wasScanning = world.scan !== null;
         if (control.interact) {
-          const wasScanning = world.scan !== null;
           const wasMining = world.mine !== null;
           if (wasMining) world.mine = null;
           else world.tryInteract();
@@ -72,8 +73,13 @@ if (shot) {
           if (world.mine && !wasMining) sfx.mine();
         }
         const prevOre = world.ship.ore;
+        const prevCredits = world.ship.credits;
         const events = world.step(STEP, control);
         if (world.ship.ore > prevOre) sfx.mine();
+        // Credits rising means ore was just sold at a station — ring the till.
+        if (world.ship.credits > prevCredits && world.ship.ore < prevOre) sfx.coin();
+        // A scan that just finished deserves a chime of its own.
+        if (wasScanning && !world.scan) sfx.complete();
         if (events & EVENT_OVER) {
           screen = SCREEN_OVER;
           best = Math.max(best, world.doneTargets);

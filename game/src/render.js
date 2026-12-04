@@ -577,6 +577,12 @@ export class Renderer {
       ctx.fillRect(mx + a.x * kx - 3, my + a.y * ky - 3, 6, 6);
     }
     for (const st of world.stations) {
+      // A docked station fills gold on the minimap so the player can see at a
+      // glance where refuelling, repairs and ore sales are happening.
+      if (st.docked) {
+        ctx.fillStyle = PALETTE.gold;
+        ctx.fillRect(mx + st.x * kx - 4, my + st.y * ky - 4, 8, 8);
+      }
       ctx.strokeStyle = '#8fb8d8';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(mx + st.x * kx - 4, my + st.y * ky - 4, 8, 8);

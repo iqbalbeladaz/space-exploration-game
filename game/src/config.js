@@ -1,7 +1,11 @@
 // Starward Frontier — every tuning number and colour in one place.
+// Rebuilt 4 Dec 2026 after the bounty opened (v1.1.0): same tuning as the
+// 3 Dec build, plus a version stamp so the post-opening session is distinct.
 // The playfield is a fixed 1280x720 logical area; the renderer scales it to the
 // window, so no rule below depends on the screen size. The world itself is a
 // 4800x3600 star system the camera pans across.
+export const VERSION = '1.1.0';
+export const BUILD = '2026-12-04-post-open';
 export const FIELD = { width: 1280, height: 720 };
 
 /** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */

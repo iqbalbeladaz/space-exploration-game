@@ -15,6 +15,11 @@ export function pick(rand, arr) {
   return arr[Math.floor(rand() * arr.length)];
 }
 
+/** Seeded float in [lo, hi). */
+export function randRange(rand, lo, hi) {
+  return lo + rand() * (hi - lo);
+}
+
 export function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }

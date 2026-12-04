@@ -40,6 +40,7 @@ export class Sfx {
   }
 
   scan() { this.tone(880, 0.35, 'sine', 0.1, 1760); }
+  complete() { this.tone(1047, 0.15, 'sine', 0.1); setTimeout(() => this.tone(1319, 0.25, 'sine', 0.1), 110); }
   mine() { this.tone(1400, 0.08, 'square', 0.05); this.tone(900, 0.1, 'square', 0.04); }
   coin() { this.tone(660, 0.12, 'sine', 0.1); setTimeout(() => this.tone(990, 0.18, 'sine', 0.1), 90); }
   thud() { this.tone(120, 0.25, 'triangle', 0.16, 50); }

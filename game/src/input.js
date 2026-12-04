@@ -27,7 +27,7 @@ export class Input {
       thrust: this.keys.has('KeyW') || this.keys.has('ArrowUp'),
       left: this.keys.has('KeyA') || this.keys.has('ArrowLeft'),
       right: this.keys.has('KeyD') || this.keys.has('ArrowRight'),
-      brake: this.keys.has('Space'),
+      brake: this.keys.has('Space') || this.keys.has('ArrowDown'),
       interact: this.pressed.has('KeyE'),
     };
   }

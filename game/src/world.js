@@ -380,6 +380,11 @@ export class World {
     }
 
     // --- docking ---
+    // Keep each station's docked flag true while the ship is actually docked,
+    // so the renderer can highlight it (it was initialised false and never set).
+    for (const st of this.stations) {
+      st.docked = dist(s.x, s.y, st.x, st.y) < 170 && Math.hypot(s.vx, s.vy) < 120;
+    }
     if (this.inDockRange() && Math.hypot(s.vx, s.vy) < 120) this.dockTick(dt);
 
     // --- star heat: flying too close to Ember burns the hull ---

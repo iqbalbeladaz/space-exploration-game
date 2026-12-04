@@ -6,6 +6,8 @@
 
 **Starward Frontier** is a complete, original space exploration game built for the [Make the best space exploration game](https://make.fun/c/best-space-exploration-game-20261204-1200) bounty on [make.fun](https://make.fun/). Pilot the survey ship **SS Wayfarer** across the Ember Reach — a hand-built star system with a burning star, seven planets, two stations, three anomalies and two asteroid belts — and complete the **Grand Survey**: survey all 7 worlds, chart all 3 anomalies, and bring the findings home.
 
+> **v1.1.0 — rebuilt 4 Dec 2026** in the session after the bounty opened: a docked-station highlight on the minimap, a sale chime and a scan-complete chime, Down-arrow braking, and the station `docked` flag now actually maintained.
+
 ## How to play
 
 Open `game/index.html` in a desktop browser (or run `node serve.ts` and open http://localhost:8080). No network, no account, no build step — the game is plain static files.

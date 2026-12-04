@@ -1,4 +1,5 @@
 // Starward Frontier — the hand-in program (Node 22, standard library only).
+// v1.1.0, rebuilt 4 Dec 2026 in the post-opening session (see README).
 // The game is this directory's game/ folder, plain static files a desktop browser
 // loads offline (game/index.html and its ES modules, no library, no network
 // request). This program copies game/ and screenshots/ from beside this file to

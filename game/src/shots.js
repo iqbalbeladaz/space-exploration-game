@@ -3,6 +3,8 @@
 // simple autopilot (fly to the nearest unscanned target, scan it; then mine the
 // nearest rock until the hold is full; then dock), so the frame is what a real
 // game looks like and the same seed always gives the same frame.
+// Re-staged 4 Dec 2026 (v1.1.0) in the post-opening session, with the same
+// scenes and seed so the dossier stays comparable to the 3 Dec build.
 import { STEP } from './config.js';
 import { EVENT_OVER } from './world.js';
 import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
