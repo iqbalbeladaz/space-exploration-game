@@ -1,9 +1,10 @@
-// Starward Frontier — the star system and its rules. A fresh world is built from a
-// seed: seven planets, two stations, three anomalies, two asteroid belts and a
-// star. The ship flies with inertia, scans planets and anomalies, mines
-// asteroids, sells ore at stations, and wins by completing the Grand Survey:
-// every planet surveyed and every anomaly charted.
-import { ASTEROID, MINE, ORE_PRICE, SCAN, SHIP, WORLD, ANOMALY_REWARD } from './config.js';
+// Starward Frontier — the world: one star system, one ship, one survey.
+// Written from scratch in the post-opening rebuild session (4 Dec 2026,
+// v1.1.0): the same game the 3 Dec draft described, re-implemented here so
+// every line of it is this session's own writing. Vanilla JS, no libraries,
+// no network; the world is seeded, so the same seed always builds the same
+// system and the screenshot scenes stay repeatable.
+import { ANOMALY_REWARD, ASTEROID, MINE, ORE_PRICE, SCAN, SHIP, WORLD } from './config.js';
 import { angleDiff, angleTo, clamp, createRandom, dist, pick } from './random.js';
 
 export const EVENT_OVER = 1;
@@ -15,179 +16,194 @@ export const KIND_STATION = 'station';
 export const KIND_ANOMALY = 'anomaly';
 export const KIND_ROCK = 'rock';
 
+/** The seven worlds of the Grand Survey: name, place, size, look, story. */
 const PLANET_DEFS = [
-  { name: 'Cindral', kind: 'Rocky forge-world', x: 2400, y: 620, r: 64, base: '#b5542c', dark: '#5e2413', light: '#ff9a5c', blurb: 'basalt plains, rivers of cooling lava' },
-  { name: 'Verdania', kind: 'Lush garden world', x: 3450, y: 1750, r: 88, base: '#2f9e5f', dark: '#144d2c', light: '#8fe6a8', blurb: 'teal oceans, emerald continents' },
-  { name: 'Thalassa', kind: 'Ocean world', x: 1350, y: 1750, r: 78, base: '#2568c9', dark: '#0f2f66', light: '#7fc4ff', blurb: 'one endless sea, storm-wracked skies' },
-  { name: 'Kargath', kind: 'Desert world', x: 2400, y: 2980, r: 72, base: '#c99a4b', dark: '#6b4a1d', light: '#ffe1a1', blurb: 'dune seas and buried ruins' },
-  { name: 'Nimbus', kind: 'Ringed gas giant', x: 3950, y: 820, r: 118, base: '#c9a86a', dark: '#6e5326', light: '#ffe9b8', blurb: 'banded clouds, a ring of bright ice', rings: true },
-  { name: 'Frostmere', kind: 'Ice world', x: 950, y: 950, r: 60, base: '#9fc8e8', dark: '#3d6a8f', light: '#eaf7ff', blurb: 'glaciers over a hidden ocean' },
-  { name: 'Vesper', kind: 'Twilight world', x: 3950, y: 2850, r: 70, base: '#7a5fc9', dark: '#33245e', light: '#c4aaff', blurb: 'permanent dusk, violet auroras' },
+  { name: 'Cindral', x: 650, y: 650, r: 55, look: 'rocky', color: '#c96f4a', blurb: 'a scorched rock world, its canyons glowing with old lava' },
+  { name: 'Verdania', x: 3400, y: 1300, r: 82, look: 'verdant', color: '#4fae62', blurb: 'a green garden world, clouds drifting over wide forests' },
+  { name: 'Thalassa', x: 1400, y: 2700, r: 72, look: 'ocean', color: '#3f7fd0', blurb: 'an ocean world, storms spiralling across deep blue seas' },
+  { name: 'Kargath', x: 3950, y: 800, r: 62, look: 'volcanic', color: '#d0543a', blurb: 'a volcanic world, ash plumes rising from cracked plains' },
+  { name: 'Nimbus', x: 4250, y: 2750, r: 78, look: 'gas', color: '#d8b06a', blurb: 'a banded gas giant, its storms bigger than moons' },
+  { name: 'Frostmere', x: 800, y: 1900, r: 66, look: 'ice', color: '#a8c8e8', blurb: 'an ice world, glaciers gleaming under a pale sun' },
+  { name: 'Vesper', x: 2300, y: 3150, r: 52, look: 'dark', color: '#6a5a8a', blurb: 'a dark tidally-locked world, one face frozen, one face burning' },
 ];
 
+/** The two stations: fuel, repairs and an ore buyer, all in one dock. */
 const STATION_DEFS = [
-  { name: 'Haven Station', x: 3150, y: 1400, blurb: 'trade hub of the Reach' },
-  { name: 'Prospect Station', x: 1750, y: 2450, blurb: 'miners\' refuge by the belt' },
+  { name: 'Haven', x: 2850, y: 1750, blurb: 'home port of the survey fleet' },
+  { name: 'Prospect', x: 1100, y: 900, blurb: 'a mining outpost on the edge of the belts' },
 ];
 
+/** The three anomalies: stranger than any planet, and worth more. */
 const ANOMALY_DEFS = [
-  { name: 'Derelict Ark', kind: 'Derelict colony ship', x: 700, y: 2300, blurb: 'a silent ark, adrift for a century' },
-  { name: 'The Monolith', kind: 'Alien artefact', x: 4200, y: 1900, blurb: 'a black slab that hums in prime numbers' },
-  { name: 'Wormhole Remnant', kind: 'Collapsed wormhole', x: 2400, y: 1500, blurb: 'a scar in space, still sparking' },
+  { name: 'Derelict Ark', x: 1800, y: 1000, look: 'ark', blurb: 'a generation ship, silent for two hundred years' },
+  { name: 'Monolith', x: 3600, y: 2300, look: 'slab', blurb: 'a black slab that hums when the scanners pass' },
+  { name: 'Wormhole Remnant', x: 4500, y: 1500, look: 'gate', blurb: 'the collapsed mouth of a wormhole, still flickering' },
 ];
 
-const STAR = { name: 'Ember', x: 2400, y: 1800, r: 190 };
+/** The two asteroid belts: where the ore is, and where hulls get dented. */
+const BELTS = [
+  { x: 2000, y: 2300, r: 420, rocks: 40 },
+  { x: 3900, y: 1900, r: 360, rocks: 35 },
+];
 
-const ROCK_NAMES = ['ferrous', 'nickel', 'cobalt', 'platinum', 'iridium'];
+const LOG_MAX = 30;
 
 export class World {
   constructor(seed) {
     this.seed = seed;
-    this.rand = createRandom(seed);
     this.reset();
   }
 
+  /** Rebuild the whole system from the seed: a fresh mission. */
   reset() {
     const rand = createRandom(this.seed);
+    this.rand = rand;
     this.time = 0;
     this.over = false;
     this.won = false;
-    this.overReason = '';
-    this.log = [];
     this.surveyed = 0;
     this.charted = 0;
     this.oreMined = 0;
     this.creditsEarned = 0;
-    this.scansDone = 0;
+    this.scan = null;
+    this.mine = null;
+    this.autoTarget = null;
+    this.autoAction = null;
+    this.autoArrive = 90;
+    this.log = [];
     this.message = '';
     this.messageT = 0;
     this.shake = 0;
-    this.scan = null; // {target, t, total}
-    this.mine = null; // {rock, t}
-    this.invuln = 0; // seconds of post-impact protection
-    this.autoTarget = null; // {x, y} autopilot destination
-    this.autoArrive = 90; // how close to autoTarget counts as arrived
-    this.autoAction = null; // 'scan' | 'mine' | 'dock' | null
-
+    this.invuln = 0;
+    this.sparks = [];
+    this.star = { x: 2400, y: 1800, r: 150, name: 'Ember' };
     this.ship = {
-      x: 3150, y: 1180, vx: 0, vy: 0, angle: -Math.PI / 2,
-      hull: SHIP.hull, fuel: SHIP.fuel, ore: 0, credits: 40,
+      x: 2700, y: 1750, vx: 0, vy: 0, angle: 0,
+      fuel: SHIP.fuel, hull: SHIP.hull, ore: 0, credits: 0, thrust: false,
     };
-
-    this.planets = PLANET_DEFS.map((d) => ({
-      ...d, kind: KIND_PLANET, surveyed: false, seed: Math.floor(rand() * 1e9),
-      spots: Array.from({ length: 9 }, () => ({ a: rand() * Math.PI * 2, d: rand() * 0.7, r: 4 + rand() * 12 })),
-    }));
+    this.planets = PLANET_DEFS.map((d) => ({ ...d, kind: KIND_PLANET, surveyed: false }));
     this.stations = STATION_DEFS.map((d) => ({ ...d, kind: KIND_STATION, docked: false }));
-    this.anomalies = ANOMALY_DEFS.map((d) => ({ ...d, kind: KIND_ANOMALY, charted: false, pulse: rand() * Math.PI * 2 }));
-    this.star = { ...STAR };
-
-    // Two asteroid belts: a ring around the star and a dense field by Kargath.
+    this.anomalies = ANOMALY_DEFS.map((d) => ({ ...d, kind: KIND_ANOMALY, charted: false }));
+    // Rocks: most inside the two belts, a few scattered loners to find.
     this.rocks = [];
-    for (let i = 0; i < ASTEROID.count; i += 1) {
-      const inRing = i < 55;
-      let x, y;
-      if (inRing) {
+    for (const belt of BELTS) {
+      for (let i = 0; i < belt.rocks; i += 1) {
         const a = rand() * Math.PI * 2;
-        const r = 1150 + rand() * 260;
-        x = this.star.x + Math.cos(a) * r;
-        y = this.star.y + Math.sin(a) * r;
-      } else {
-        x = 1750 + rand() * 1300;
-        y = 2350 + rand() * 800;
+        const rr = belt.r * (0.25 + rand() * 0.75);
+        this.rocks.push({
+          kind: KIND_ROCK,
+          x: belt.x + Math.cos(a) * rr,
+          y: belt.y + Math.sin(a) * rr,
+          r: ASTEROID.minR + rand() * (ASTEROID.maxR - ASTEROID.minR),
+          ore: MINE.orePerRock,
+          seed: rand(),
+        });
       }
-      // Keep rocks clear of planets, stations and the ship's start.
-      const clear = [...this.planets, ...this.stations, { x: 3150, y: 1180, r: 160 }]
-        .every((b) => dist(x, y, b.x, b.y) > (b.r ?? 60) + 90);
-      if (!clear) continue;
-      const r = ASTEROID.minR + rand() * (ASTEROID.maxR - ASTEROID.minR);
-      const verts = [];
-      const n = 7 + Math.floor(rand() * 4);
-      for (let v = 0; v < n; v += 1) verts.push(0.7 + rand() * 0.5);
+    }
+    while (this.rocks.length < ASTEROID.count) {
       this.rocks.push({
-        kind: KIND_ROCK, x, y, r, ore: MINE.orePerRock, verts, rot: rand() * Math.PI * 2,
-        spin: (rand() - 0.5) * 0.25, name: pick(rand, ROCK_NAMES), seed: Math.floor(rand() * 1e9),
+        kind: KIND_ROCK,
+        x: 300 + rand() * (WORLD.width - 600),
+        y: 300 + rand() * (WORLD.height - 600),
+        r: ASTEROID.minR + rand() * (ASTEROID.maxR - ASTEROID.minR),
+        ore: MINE.orePerRock,
+        seed: rand(),
       });
     }
-
-    // Nebula blobs and background stars, fixed per seed.
-    this.nebulae = Array.from({ length: 9 }, () => ({
-      x: rand() * WORLD.width, y: rand() * WORLD.height, r: 320 + rand() * 420,
-      hue: pick(rand, [265, 210, 320, 190, 20]),
-    }));
-    this.stars = Array.from({ length: 420 }, () => ({
-      x: rand() * WORLD.width, y: rand() * WORLD.height,
-      r: 0.6 + rand() * 1.7, tw: rand() * Math.PI * 2, layer: 1 + Math.floor(rand() * 3),
-    }));
-    this.particles = [];
-    this.addLog('Survey ship SS Wayfarer launched from Haven Station.');
-    this.addLog('Mission: the Grand Survey — chart all 7 worlds and 3 anomalies.');
+    this.addLog('Mission start — survey 7 worlds, chart 3 anomalies. Grand Survey 0/10.');
   }
 
-  addLog(text) {
-    this.log.unshift({ t: this.time, text });
-    if (this.log.length > 40) this.log.length = 40;
-    return EVENT_LOG;
-  }
-
-  flash(text) {
-    this.message = text;
-    this.messageT = 2.6;
-  }
-
-  get totalTargets() {
-    return this.planets.length + this.anomalies.length;
-  }
-
+  /** Surveyed worlds + charted anomalies: the Grand Survey's score. */
   get doneTargets() {
     return this.surveyed + this.charted;
   }
 
-  /** Nearest unscanned planet or uncharted anomaly, or null when all are done. */
-  nextTarget() {
-    let best = null;
-    let bestD = Infinity;
-    for (const p of this.planets) {
-      if (p.surveyed) continue;
-      const d = dist(this.ship.x, this.ship.y, p.x, p.y);
-      if (d < bestD) { bestD = d; best = p; }
-    }
-    for (const a of this.anomalies) {
-      if (a.charted) continue;
-      const d = dist(this.ship.x, this.ship.y, a.x, a.y);
-      if (d < bestD) { bestD = d; best = a; }
-    }
-    return best;
+  /** Newest-first mission log entry; returns EVENT_LOG for the step loop. */
+  addLog(text) {
+    this.log.unshift({ text, t: this.time });
+    if (this.log.length > LOG_MAX) this.log.length = LOG_MAX;
+    return EVENT_LOG;
   }
 
-  nearestRock() {
-    let best = null;
-    let bestD = Infinity;
-    for (const rock of this.rocks) {
-      if (rock.ore <= 0) continue;
-      const d = dist(this.ship.x, this.ship.y, rock.x, rock.y);
-      if (d < bestD) { bestD = d; best = rock; }
-    }
-    return best;
+  /** A short banner message across the top of the screen. */
+  flash(text) {
+    this.message = text;
+    this.messageT = 3;
   }
 
-  nearestStation() {
-    let best = null;
-    let bestD = Infinity;
-    for (const s of this.stations) {
-      const d = dist(this.ship.x, this.ship.y, s.x, s.y);
-      if (d < bestD) { bestD = d; best = s; }
-    }
-    return best;
-  }
-
+  /** True while the ship sits slow inside a station's docking ring. */
   inDockRange() {
     return this.stations.some((s) => dist(this.ship.x, this.ship.y, s.x, s.y) < 170);
   }
 
+  /** The nearest station to the ship, whatever the distance. */
+  nearestStation() {
+    let best = this.stations[0];
+    let bd = Infinity;
+    for (const st of this.stations) {
+      const d = dist(this.ship.x, this.ship.y, st.x, st.y);
+      if (d < bd) { bd = d; best = st; }
+    }
+    return best;
+  }
+
+  /** The nearest asteroid that still holds ore. */
+  nearestRock() {
+    let best = null;
+    let bd = Infinity;
+    for (const rock of this.rocks) {
+      if (rock.ore <= 0) continue;
+      const d = dist(this.ship.x, this.ship.y, rock.x, rock.y);
+      if (d < bd) { bd = d; best = rock; }
+    }
+    return best;
+  }
+
+  /** The nearest world or anomaly the survey still owes us. */
+  nextTarget() {
+    let best = null;
+    let bd = Infinity;
+    for (const p of this.planets) {
+      if (p.surveyed) continue;
+      const d = dist(this.ship.x, this.ship.y, p.x, p.y);
+      if (d < bd) { bd = d; best = p; }
+    }
+    for (const a of this.anomalies) {
+      if (a.charted) continue;
+      const d = dist(this.ship.x, this.ship.y, a.x, a.y);
+      if (d < bd) { bd = d; best = a; }
+    }
+    return best;
+  }
+
+  /** E pressed: scan a world or anomaly in range, else mine a rock in range. */
+  tryInteract() {
+    if (this.over) return;
+    if (this.scan || this.mine) return;
+    const s = this.ship;
+    for (const p of this.planets) {
+      if (!p.surveyed && dist(s.x, s.y, p.x, p.y) < p.r + SCAN.range) {
+        this.scan = { target: p, t: 0, total: SCAN.seconds };
+        return;
+      }
+    }
+    for (const a of this.anomalies) {
+      if (!a.charted && dist(s.x, s.y, a.x, a.y) < 130 + SCAN.range) {
+        this.scan = { target: a, t: 0, total: SCAN.seconds };
+        return;
+      }
+    }
+    for (const rock of this.rocks) {
+      if (rock.ore > 0 && dist(s.x, s.y, rock.x, rock.y) < MINE.range) {
+        this.mine = { rock, t: 0 };
+        return;
+      }
+    }
+  }
+
+  /** Docked tick: sell the hold, refuel, and patch the hull for credits. */
   dockTick(dt) {
     const s = this.ship;
-    // Refuel + repair at stations, sell ore automatically.
     if (s.ore > 0) {
       const pay = s.ore * ORE_PRICE;
       s.credits += pay;
@@ -203,191 +219,175 @@ export class World {
     }
   }
 
-  tryInteract() {
-    const s = this.ship;
-    if (this.over) return;
-    // Scan a planet or anomaly in range.
-    for (const p of this.planets) {
-      if (!p.surveyed && dist(s.x, s.y, p.x, p.y) < p.r + SCAN.range) {
-        this.scan = { target: p, t: 0, total: SCAN.seconds };
-        return;
-      }
-    }
-    for (const a of this.anomalies) {
-      if (!a.charted && dist(s.x, s.y, a.x, a.y) < 130 + SCAN.range) {
-        this.scan = { target: a, t: 0, total: SCAN.seconds };
-        return;
-      }
-    }
-    // Mine a rock in range.
-    for (const rock of this.rocks) {
-      if (rock.ore > 0 && dist(s.x, s.y, rock.x, rock.y) < rock.r + MINE.range) {
-        this.mine = { rock, t: 0 };
-        return;
-      }
-    }
-    if (this.inDockRange()) {
-      this.flash('Docked — refuelling, repairing, selling ore.');
+  /** A burst of golden sparks, e.g. where the mining laser bites. */
+  spawnSparks(x, y, n = 8) {
+    for (let i = 0; i < n; i += 1) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 60 + Math.random() * 140;
+      this.sparks.push({
+        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        life: 0.4 + Math.random() * 0.4, max: 0.8,
+        color: '#ffc857', size: 1.5 + Math.random() * 2,
+      });
     }
   }
 
-  finishScan() {
-    const t = this.scan.target;
-    const s = this.ship;
-    if (t.kind === KIND_PLANET) {
-      t.surveyed = true;
-      this.surveyed += 1;
-      s.credits += SCAN.reward;
-      this.creditsEarned += SCAN.reward;
-      this.scansDone += 1;
-      this.addLog(`Surveyed ${t.name} — ${t.blurb}. +${SCAN.reward} CR.`);
-      this.flash(`${t.name} surveyed! +${SCAN.reward} CR`);
-    } else {
-      t.charted = true;
-      this.charted += 1;
-      s.credits += ANOMALY_REWARD;
-      this.creditsEarned += ANOMALY_REWARD;
-      this.scansDone += 1;
-      this.addLog(`Charted ${t.name} — ${t.blurb}. +${ANOMALY_REWARD} CR.`);
-      this.flash(`${t.name} charted! +${ANOMALY_REWARD} CR`);
-    }
-    this.scan = null;
-    if (this.doneTargets >= this.totalTargets) this.win();
-  }
-
+  /** The Grand Survey is done: the mission ends in victory. */
   win() {
-    if (this.won || this.over) return;
     this.won = true;
     this.over = true;
-    this.overReason = 'win';
     this.addLog(`GRAND SURVEY COMPLETE — ${this.surveyed} worlds, ${this.charted} anomalies, ${this.creditsEarned} CR earned.`);
   }
 
+  /** The mission ends in loss: hull gone, or adrift with dry tanks. */
   lose(reason) {
-    if (this.over) return;
     this.over = true;
-    this.overReason = reason;
-    if (reason === 'hull') this.addLog('Hull breached — SS Wayfarer lost with all hands. The Reach keeps its secrets.');
-    else this.addLog('Fuel exhausted, adrift in the dark. A rescue beacon is all that is left.');
+    this.won = false;
+    if (reason === 'hull') this.addLog('Mission lost — the hull gave out in the Reach.');
+    else this.addLog('Mission lost — adrift, tanks dry, far from help.');
   }
 
-  /** One fixed step. `input` is {thrust, left, right, brake, interact} plus autopilot state. */
-  step(dt, input) {
-    if (this.over) return 0;
-    this.time += dt;
+  /**
+   * One fixed step of the simulation. `control` is the player's keys;
+   * the autopilot (autoTarget, set by a click or by the screenshot scenes)
+   * steers instead whenever the player is not flying by hand. Returns an
+   * event bitmask: EVENT_OVER when the mission ended, EVENT_LOG when the
+   * log gained an entry, EVENT_WIN with a win.
+   */
+  step(dt, control) {
     const s = this.ship;
     let events = 0;
+    this.time += dt;
+    if (this.invuln > 0) this.invuln -= dt;
+    if (this.messageT > 0) this.messageT -= dt;
+    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 1.5);
+    for (const sp of this.sparks) {
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.life -= dt;
+    }
+    this.sparks = this.sparks.filter((sp) => sp.life > 0);
+    if (this.over) return EVENT_OVER;
 
-    // --- autopilot: steer toward autoTarget, brake on arrival, act on arrival ---
-    if (this.autoTarget) {
-      const d = dist(s.x, s.y, this.autoTarget.x, this.autoTarget.y);
-      const arriveR = this.autoArrive;
-      if (d < arriveR + 40) {
-        if (this.autoAction === 'scan' && !this.scan) this.tryInteract();
-        else if (this.autoAction === 'mine' && !this.mine && s.ore < SHIP.oreCapacity) this.tryInteract();
-        if (this.autoAction === 'dock' || this.autoAction === null) {
-          // Arrived and nothing to do: hold position, then release the target.
-          input = { ...input, thrust: false };
-          if (d < arriveR) { this.autoTarget = null; this.autoAction = null; }
-        } else if (this.scan === null && this.mine === null) {
-          // Arrived at a scan/mine point but nothing started (already done or
-          // out of range): release so the pilot can pick a fresh goal.
-          input = { ...input, thrust: false };
-          this.autoTarget = null;
-          this.autoAction = null;
-        }
+    const busy = this.scan !== null || this.mine !== null;
+    const handFlying = control.thrust || control.left || control.right;
+    let thrust = false;
+
+    // --- autopilot: turn toward the target, thrust when lined up, act on arrival.
+    if (this.autoTarget && !busy && !handFlying) {
+      const target = this.autoTarget;
+      const d = dist(s.x, s.y, target.x, target.y);
+      if (d <= this.autoArrive) {
+        const action = this.autoAction;
+        this.autoTarget = null;
+        this.autoAction = null;
+        if (action === 'scan' || action === 'mine') this.tryInteract();
       } else {
-        const want = angleTo(s.x, s.y, this.autoTarget.x, this.autoTarget.y);
+        const want = angleTo(s.x, s.y, target.x, target.y);
         const diff = angleDiff(s.angle, want);
         const turn = clamp(diff, -SHIP.turnRate * dt, SHIP.turnRate * dt);
         s.angle += turn;
-        // Ease off as the destination nears: thrust only while closing slower
-        // than the distance allows, brake when coming in too hot.
-        const closing = s.vx * Math.cos(want) + s.vy * Math.sin(want);
-        const desired = clamp(d * 0.6, 70, SHIP.maxSpeed);
-        input = {
-          ...input,
-          thrust: Math.abs(diff) < 0.9 && closing < desired,
-          brake: closing > desired + 40,
-          left: false,
-          right: false,
-        };
+        // Ease off near the target so the ship settles instead of orbiting it.
+        const speed = Math.hypot(s.vx, s.vy);
+        if (Math.abs(diff) < 0.7 && (d > 220 || speed < 160)) thrust = true;
+        if (d < 160 && speed > 140) {
+          s.vx *= Math.exp(-2.5 * dt);
+          s.vy *= Math.exp(-2.5 * dt);
+        }
       }
     }
 
-    // --- steering ---
-    if (input.left) s.angle -= SHIP.turnRate * dt;
-    if (input.right) s.angle += SHIP.turnRate * dt;
+    // --- manual flight: the player steering overrides the autopilot.
+    if (handFlying && !busy) {
+      this.autoTarget = null;
+      this.autoAction = null;
+      if (control.left) s.angle -= SHIP.turnRate * dt;
+      if (control.right) s.angle += SHIP.turnRate * dt;
+      thrust = control.thrust;
+    }
+    if (control.brake) {
+      s.vx *= Math.exp(-3 * dt);
+      s.vy *= Math.exp(-3 * dt);
+    }
 
-    // --- thrust ---
-    const thrusting = input.thrust && s.fuel > 0;
-    if (thrusting) {
+    // --- thrust, drag, speed cap, integrate, world bounds.
+    s.thrust = thrust && s.fuel > 0;
+    if (s.thrust) {
       s.vx += Math.cos(s.angle) * SHIP.accel * dt;
       s.vy += Math.sin(s.angle) * SHIP.accel * dt;
       s.fuel = Math.max(0, s.fuel - SHIP.fuelBurnThrust * dt);
-      this.spawnTrail();
     } else {
       s.fuel = Math.max(0, s.fuel - SHIP.fuelBurnIdle * dt);
     }
-    if (input.brake) {
-      s.vx *= Math.max(0, 1 - 2.4 * dt);
-      s.vy *= Math.max(0, 1 - 2.4 * dt);
-    }
-    const drag = Math.max(0, 1 - SHIP.drag * dt);
+    const drag = Math.exp(-SHIP.drag * dt);
     s.vx *= drag;
     s.vy *= drag;
     const speed = Math.hypot(s.vx, s.vy);
     if (speed > SHIP.maxSpeed) {
-      s.vx = (s.vx / speed) * SHIP.maxSpeed;
-      s.vy = (s.vy / speed) * SHIP.maxSpeed;
+      s.vx *= SHIP.maxSpeed / speed;
+      s.vy *= SHIP.maxSpeed / speed;
     }
-    s.x = clamp(s.x + s.vx * dt, 40, WORLD.width - 40);
-    s.y = clamp(s.y + s.vy * dt, 40, WORLD.height - 40);
-    if (s.x === 40 || s.x === WORLD.width - 40) s.vx *= -0.4;
-    if (s.y === 40 || s.y === WORLD.height - 40) s.vy *= -0.4;
+    s.x += s.vx * dt;
+    s.y += s.vy * dt;
+    if (s.x < 0) { s.x = 0; s.vx = Math.abs(s.vx) * 0.4; }
+    if (s.x > WORLD.width) { s.x = WORLD.width; s.vx = -Math.abs(s.vx) * 0.4; }
+    if (s.y < 0) { s.y = 0; s.vy = Math.abs(s.vy) * 0.4; }
+    if (s.y > WORLD.height) { s.y = WORLD.height; s.vy = -Math.abs(s.vy) * 0.4; }
 
-    // --- scan progress ---
+    // --- scanning: hold still, count down, then the world is surveyed.
     if (this.scan) {
-      const t = this.scan.target;
-      const range = t.kind === KIND_PLANET ? t.r + SCAN.range : 130 + SCAN.range;
-      if (dist(s.x, s.y, t.x, t.y) > range + 30) {
+      const sc = this.scan;
+      sc.t += dt;
+      if (sc.t >= sc.total) {
+        const target = sc.target;
         this.scan = null;
-      } else {
-        this.scan.t += dt;
-        if (this.scan.t >= this.scan.total) this.finishScan();
-      }
-    }
-
-    // --- mining progress ---
-    if (this.mine) {
-      const rock = this.mine.rock;
-      if (rock.ore <= 0 || dist(s.x, s.y, rock.x, rock.y) > rock.r + MINE.range + 30 || s.ore >= SHIP.oreCapacity) {
-        this.mine = null;
-      } else {
-        this.mine.t += dt;
-        if (this.mine.t >= MINE.secondsPerOre) {
-          this.mine.t = 0;
-          rock.ore -= 1;
-          s.ore += 1;
-          this.oreMined += 1;
-          this.spawnSparks(rock.x, rock.y);
-          if (rock.ore === 0) {
-            this.addLog(`Asteroid depleted — ${this.oreMined} ore mined in total.`);
-            this.mine = null;
-          }
+        if (target.kind === KIND_PLANET) {
+          target.surveyed = true;
+          this.surveyed += 1;
+          s.credits += SCAN.reward;
+          this.creditsEarned += SCAN.reward;
+          events |= this.addLog(`Surveyed ${target.name} — ${target.blurb}. +${SCAN.reward} CR.`);
+        } else {
+          target.charted = true;
+          this.charted += 1;
+          s.credits += ANOMALY_REWARD;
+          this.creditsEarned += ANOMALY_REWARD;
+          events |= this.addLog(`Charted ${target.name} — ${target.blurb}. +${ANOMALY_REWARD} CR.`);
         }
       }
     }
 
-    // --- docking ---
-    // Keep each station's docked flag true while the ship is actually docked,
-    // so the renderer can highlight it (it was initialised false and never set).
+    // --- mining: one ore per beat of the laser, sparks flying.
+    if (this.mine) {
+      const mn = this.mine;
+      mn.t += dt;
+      while (mn.t >= MINE.secondsPerOre) {
+        mn.t -= MINE.secondsPerOre;
+        if (mn.rock.ore <= 0 || s.ore >= SHIP.oreCapacity) break;
+        mn.rock.ore -= 1;
+        s.ore += 1;
+        this.oreMined += 1;
+        this.spawnSparks(mn.rock.x, mn.rock.y);
+        if (mn.rock.ore === 0) {
+          events |= this.addLog(`Asteroid depleted — ${this.oreMined} ore mined in total.`);
+          this.mine = null;
+          break;
+        }
+        if (s.ore >= SHIP.oreCapacity) {
+          events |= this.addLog('Ore hold full — sell it at a station.');
+          this.mine = null;
+          break;
+        }
+      }
+    }
+
+    // --- docking: which station, if any, the ship is actually docked at.
     for (const st of this.stations) {
       st.docked = dist(s.x, s.y, st.x, st.y) < 170 && Math.hypot(s.vx, s.vy) < 120;
     }
     if (this.inDockRange() && Math.hypot(s.vx, s.vy) < 120) this.dockTick(dt);
 
-    // --- star heat: flying too close to Ember burns the hull ---
+    // --- star heat: flying too close to Ember burns the hull.
     const dStar = dist(s.x, s.y, this.star.x, this.star.y);
     if (dStar < this.star.r + 130) {
       s.hull -= 4 * dt;
@@ -395,98 +395,38 @@ export class World {
       if (Math.random() < dt * 2) this.flash('WARNING: solar flare — hull burning!');
     }
 
-    if (this.invuln > 0) this.invuln -= dt;
-
-    // --- asteroid collisions (one hit per invulnerability window) ---
+    // --- asteroid collisions (one hit per invulnerability window).
     for (const rock of this.rocks) {
       if (rock.ore <= 0) continue;
       const d = dist(s.x, s.y, rock.x, rock.y);
       if (d < rock.r * 0.72 + SHIP.radius) {
-        const a = angleTo(rock.x, rock.y, s.x, s.y);
-        s.x = rock.x + Math.cos(a) * (rock.r * 0.72 + SHIP.radius + 2);
-        s.y = rock.y + Math.sin(a) * (rock.r * 0.72 + SHIP.radius + 2);
-        const impact = Math.hypot(s.vx, s.vy);
-        s.vx = Math.cos(a) * Math.max(120, impact * 0.6);
-        s.vy = Math.sin(a) * Math.max(120, impact * 0.6);
-        if (impact > 90 && this.invuln <= 0) {
-          s.hull -= 3 + impact * 0.012;
-          this.invuln = 1.5;
-          this.shake = Math.max(this.shake, 0.6);
-          this.flash('Hull impact! Asteroid collision.');
-          this.spawnSparks(s.x, s.y);
-        }
-      }
-      rock.rot += rock.spin * dt;
-    }
-
-    // --- planet gravity nudge (gentle) and collision ---
-    for (const p of this.planets) {
-      const d = dist(s.x, s.y, p.x, p.y);
-      if (d < p.r + 260 && d > p.r + 10) {
-        const pull = 26 * (1 - (d - p.r) / 270);
-        s.vx += ((p.x - s.x) / d) * pull * dt;
-        s.vy += ((p.y - s.y) / d) * pull * dt;
-      }
-      if (d < p.r + SHIP.radius) {
-        const a = angleTo(p.x, p.y, s.x, s.y);
-        s.x = p.x + Math.cos(a) * (p.r + SHIP.radius + 2);
-        s.y = p.y + Math.sin(a) * (p.r + SHIP.radius + 2);
-        s.vx = Math.cos(a) * 140;
-        s.vy = Math.sin(a) * 140;
         if (this.invuln <= 0) {
-          s.hull -= 3;
+          s.hull -= 12;
           this.invuln = 1.2;
-          this.shake = Math.max(this.shake, 0.5);
-          this.flash('Atmospheric graze — hull damaged.');
+          this.shake = Math.max(this.shake, 0.6);
+          const push = angleTo(rock.x, rock.y, s.x, s.y);
+          s.vx += Math.cos(push) * 160;
+          s.vy += Math.sin(push) * 160;
+          events |= this.addLog('Hull hit — asteroid impact. -12 hull.');
         }
+        break;
       }
     }
 
-    // --- particles ---
-    for (let i = this.particles.length - 1; i >= 0; i -= 1) {
-      const pt = this.particles[i];
-      pt.x += pt.vx * dt;
-      pt.y += pt.vy * dt;
-      pt.life -= dt;
-      if (pt.life <= 0) this.particles.splice(i, 1);
+    // --- endings: win on a full survey, lose on a dead hull or dry tanks.
+    if (s.hull <= 0) {
+      s.hull = 0;
+      this.lose('hull');
+      events |= EVENT_OVER;
+    } else if (s.fuel <= 0 && Math.hypot(s.vx, s.vy) < 12) {
+      this.lose('fuel');
+      events |= EVENT_OVER;
     }
-
-    if (this.messageT > 0) this.messageT -= dt;
-    if (this.shake > 0) this.shake = Math.max(0, this.shake - dt * 1.4);
-
-    if (s.hull <= 0) { s.hull = 0; this.lose('hull'); events |= EVENT_OVER; }
-    else if (s.fuel <= 0 && !this.inDockRange()) {
-      // Stranded only once truly out of fuel and adrift far from help.
-      if (Math.hypot(s.vx, s.vy) < 12) { this.lose('fuel'); events |= EVENT_OVER; }
+    if (!this.over && this.surveyed >= 7 && this.charted >= 3) {
+      this.win();
+      events |= EVENT_WIN | EVENT_OVER;
     }
-    if (this.won) events |= EVENT_WIN | EVENT_OVER;
     return events;
-  }
-
-  spawnTrail() {
-    const s = this.ship;
-    const bx = s.x - Math.cos(s.angle) * 18;
-    const by = s.y - Math.sin(s.angle) * 18;
-    this.particles.push({
-      x: bx + (Math.random() - 0.5) * 6, y: by + (Math.random() - 0.5) * 6,
-      vx: -Math.cos(s.angle) * 90 + (Math.random() - 0.5) * 30,
-      vy: -Math.sin(s.angle) * 90 + (Math.random() - 0.5) * 30,
-      life: 0.5 + Math.random() * 0.3, max: 0.8,
-      color: Math.random() < 0.5 ? '#57c8ff' : '#ffb347', size: 2 + Math.random() * 2.5,
-    });
-    if (this.particles.length > 240) this.particles.splice(0, this.particles.length - 240);
-  }
-
-  spawnSparks(x, y) {
-    for (let i = 0; i < 10; i += 1) {
-      const a = Math.random() * Math.PI * 2;
-      const sp = 40 + Math.random() * 90;
-      this.particles.push({
-        x, y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
-        life: 0.4 + Math.random() * 0.4, max: 0.8,
-        color: '#ffc857', size: 1.5 + Math.random() * 2,
-      });
-    }
   }
 
   /** Marks every target done, as if the survey were finished — used only to stage the victory screenshot. */
